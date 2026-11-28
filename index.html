@@ -1,178 +1,419 @@
+
 <!DOCTYPE html>
-<html lang="sw">
+<html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Full Index Chart - Lightweight Charts</title>
-  <style>
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Velocity Index Terminal</title>
+
+<script src="https://unpkg.com/lightweight-charts@5.0.8/dist/lightweight-charts.standalone.production.js"></script>
+
+<style>
+* {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+}
+
+body {
+    background: #080d16;
+    color: #e5e7eb;
+    font-family: Arial, sans-serif;
+}
+
+.header {
+    height: 65px;
+    background: #101827;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 22px;
+    border-bottom: 1px solid #263246;
+}
+
+.logo {
+    font-size: 19px;
+    font-weight: bold;
+    color: #38bdf8;
+}
+
+.status {
+    color: #22c55e;
+    font-size: 12px;
+}
+
+.container {
+    padding: 20px;
+    max-width: 1500px;
+    margin: auto;
+}
+
+.market-info {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 15px;
+    margin-bottom: 20px;
+}
+
+.price {
+    font-size: 27px;
+    font-weight: bold;
+}
+
+.change {
+    color: #22c55e;
+    font-size: 13px;
+    margin-top: 5px;
+}
+
+.controls {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 12px;
+}
+
+button {
+    background: #182438;
+    color: #cbd5e1;
+    border: 1px solid #334155;
+    padding: 9px 15px;
+    border-radius: 5px;
+    cursor: pointer;
+}
+
+button:hover,
+button.active {
+    background: #0284c7;
+    color: white;
+}
+
+.chart-box {
+    background: #0d1522;
+    border: 1px solid #263246;
+    border-radius: 8px;
+    padding: 10px;
+}
+
+#chart {
+    width: 100%;
+    height: 520px;
+}
+
+.footer-info {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 15px;
+    font-size: 13px;
+    color: #94a3b8;
+}
+
+.up {
+    color: #22c55e;
+}
+
+.down {
+    color: #ef4444;
+}
+
+@media(max-width:600px) {
+    .container {
+        padding: 10px;
     }
-    body {
-      background-color: #0b0e11;
-      color: #e5e7eb;
-      font-family: Arial, sans-serif;
-      padding: 16px;
+
+    #chart {
+        height: 420px;
     }
+
     .header {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      margin-bottom: 12px;
-      gap: 12px;
-      flex-wrap: wrap;
+        padding: 0 12px;
     }
-    .title {
-      font-size: 18px;
-      font-weight: bold;
+
+    .price {
+        font-size: 22px;
     }
-    .price-box {
-      font-size: 16px;
-      background: #131722;
-      padding: 8px 14px;
-      border-radius: 6px;
-      border: 1px solid #2a2e39;
-    }
-    #chart-container {
-      width: 100%;
-      height: 75vh;
-      min-height: 420px;
-      border: 1px solid #2a2e39;
-      border-radius: 8px;
-      overflow: hidden;
-    }
-  </style>
+}
+</style>
 </head>
+
 <body>
-  <div class="header">
-    <div class="title">SYNTHETIC INDEX 100 (1m Demo Stream)</div>
-    <div class="price-box" id="live-price">Bei ya sasa: --</div>
-  </div>
-  <div id="chart-container"></div>
 
-  <script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
-  <script>
-    const container = document.getElementById('chart-container');
-    const priceBox = document.getElementById('live-price');
+<header class="header">
+    <div class="logo">VELOCITY INDEX</div>
+    <div class="status">● DEMO MARKET</div>
+</header>
 
-    const chart = LightweightCharts.createChart(container, {
-      width: container.clientWidth,
-      height: container.clientHeight,
-      layout: {
-        background: { color: '#0b0e11' },
-        textColor: '#d1d4dc',
-      },
-      grid: {
-        vertLines: { color: '#1b202c' },
-        horzLines: { color: '#1b202c' },
-      },
-      crosshair: {
-        mode: LightweightCharts.CrosshairMode.Normal,
-      },
-      rightPriceScale: {
-        borderColor: '#2a2e39',
-      },
-      timeScale: {
-        borderColor: '#2a2e39',
+<div class="container">
+
+    <div class="market-info">
+        <div>
+            <h3>Velocity Synthetic Index</h3>
+            <div class="price" id="price">10000.00</div>
+            <div class="change" id="change">+0.00 (0.00%)</div>
+        </div>
+
+        <div>
+            <div id="trend">UPTREND ▲</div>
+            <small style="color:#64748b">Market direction</small>
+        </div>
+    </div>
+
+    <div class="controls">
+        <button class="active" onclick="setTimeframe(60,this)">1m</button>
+        <button onclick="setTimeframe(300,this)">5m</button>
+        <button onclick="setTimeframe(900,this)">15m</button>
+        <button onclick="setTimeframe(3600,this)">1H</button>
+        <button onclick="setTimeframe(14400,this)">4H</button>
+        <button onclick="resetMarket()">Reset</button>
+    </div>
+
+    <div class="chart-box">
+        <div id="chart"></div>
+    </div>
+
+    <div class="footer-info">
+        <span>Instrument: VEL-001</span>
+        <span>Type: Synthetic</span>
+        <span id="marketStatus">Market: Active</span>
+    </div>
+
+</div>
+
+<script>
+
+const chartElement = document.getElementById('chart');
+
+const chart = LightweightCharts.createChart(chartElement, {
+    width: chartElement.clientWidth,
+    height: 520,
+
+    layout: {
+        background: { color: '#0d1522' },
+        textColor: '#94a3b8'
+    },
+
+    grid: {
+        vertLines: { color: '#1c293b' },
+        horzLines: { color: '#1c293b' }
+    },
+
+    rightPriceScale: {
+        borderColor: '#334155'
+    },
+
+    timeScale: {
+        borderColor: '#334155',
         timeVisible: true,
-        secondsVisible: true,
-      },
-    });
+        secondsVisible: false
+    },
 
-    // Marekebisho ya v5: addSeries(LightweightCharts.CandlestickSeries, options)
-    const candleSeries = chart.addSeries(LightweightCharts.CandlestickSeries, {
-      upColor: '#26a69a',
-      downColor: '#ef5350',
-      borderVisible: false,
-      wickUpColor: '#26a69a',
-      wickDownColor: '#ef5350',
-    });
-
-    const TIMEFRAME_SECONDS = 60;
-    const HISTORY_BARS = 3000;
-    const BASE_VOLATILITY = 1.8;
-    const SPIKE_CHANCE = 0.015;
-
-    function nextPrice(currentPrice) {
-      const randomNorm = (Math.random() - 0.5) * 2;
-      let move = randomNorm * BASE_VOLATILITY;
-
-      if (Math.random() < SPIKE_CHANCE) {
-        const direction = Math.random() < 0.5 ? -1 : 1;
-        move += direction * (BASE_VOLATILITY * (4 + Math.random() * 5));
-      }
-
-      const updated = currentPrice + move;
-      return Number(Math.max(50, updated).toFixed(2));
+    crosshair: {
+        mode: LightweightCharts.CrosshairMode.Normal
     }
+});
 
-    function generateHistoricalBars(count, timeframeSec) {
-      const nowSec = Math.floor(Date.now() / 1000);
-      const alignedNow = nowSec - (nowSec % timeframeSec);
-      const startTime = alignedNow - count * timeframeSec;
+const candleSeries = chart.addSeries(
+    LightweightCharts.CandlestickSeries,
+    {
+        upColor: '#22c55e',
+        downColor: '#ef4444',
+        borderUpColor: '#22c55e',
+        borderDownColor: '#ef4444',
+        wickUpColor: '#22c55e',
+        wickDownColor: '#ef4444'
+    }
+);
 
-      const bars = [];
-      let price = 1000.0;
+let candles = [];
+let currentPrice = 10000;
+let timeframe = 60;
+let timer;
 
-      for (let i = 0; i < count; i++) {
-        const time = startTime + i * timeframeSec;
-        const open = price;
+function generateMarket() {
 
-        let high = open;
-        let low = open;
-        let close = open;
+    candles = [];
 
-        for (let t = 0; t < 6; t++) {
-          close = nextPrice(close);
-          if (close > high) high = close;
-          if (close < low) low = close;
+    let price = 10000;
+
+    const now = Math.floor(Date.now()/1000);
+    const start = now - 220 * timeframe;
+
+    for(let i=0; i<220; i++) {
+
+        let direction;
+
+        // First section: Uptrend
+        if(i < 75) {
+            direction = 1;
         }
 
-        bars.push({ time, open, high, low, close });
-        price = close;
-      }
+        // Second section: Downtrend
+        else if(i < 150) {
+            direction = -1;
+        }
 
-      return bars;
+        // Third section: Recovery
+        else {
+            direction = 1;
+        }
+
+        let open = price;
+
+        let movement =
+            direction * (Math.random()*18 + 3) +
+            (Math.random()-0.5)*15;
+
+        let close = open + movement;
+
+        let high = Math.max(open,close) + Math.random()*8;
+        let low = Math.min(open,close) - Math.random()*8;
+
+        candles.push({
+            time: start + i*timeframe,
+            open: open,
+            high: high,
+            low: low,
+            close: close
+        });
+
+        price = close;
     }
 
-    const historyBars = generateHistoricalBars(HISTORY_BARS, TIMEFRAME_SECONDS);
-    candleSeries.setData(historyBars);
+    currentPrice = price;
 
-    let currentBar = { ...historyBars[historyBars.length - 1] };
-    priceBox.textContent = `Bei ya sasa: ${currentBar.close.toFixed(2)}`;
+    candleSeries.setData(candles);
 
-    setInterval(() => {
-      const nowSec = Math.floor(Date.now() / 1000);
-      const barStartTime = nowSec - (nowSec % TIMEFRAME_SECONDS);
-      const tickPrice = nextPrice(currentBar.close);
+    chart.timeScale().fitContent();
 
-      if (barStartTime > currentBar.time) {
-        currentBar = {
-          time: barStartTime,
-          open: currentBar.close,
-          high: Math.max(currentBar.close, tickPrice),
-          low: Math.min(currentBar.close, tickPrice),
-          close: tickPrice,
+    updateInfo();
+}
+
+function updateMarket() {
+
+    let last = candles[candles.length-1];
+
+    let open = last.close;
+
+    let direction = Math.random() > 0.48 ? 1 : -1;
+
+    let movement = direction * (Math.random()*12 + 2);
+
+    let close = open + movement;
+
+    let high = Math.max(open,close) + Math.random()*5;
+    let low = Math.min(open,close) - Math.random()*5;
+
+    const now = Math.floor(Date.now()/1000);
+    const candleTime = Math.floor(now/timeframe)*timeframe;
+
+    if(candleTime > last.time) {
+
+        const newCandle = {
+            time: candleTime,
+            open: open,
+            high: high,
+            low: low,
+            close: close
         };
-      } else {
-        currentBar.high = Math.max(currentBar.high, tickPrice);
-        currentBar.low = Math.min(currentBar.low, tickPrice);
-        currentBar.close = tickPrice;
-      }
 
-      candleSeries.update(currentBar);
-      priceBox.textContent = `Bei ya sasa: ${currentBar.close.toFixed(2)}`;
-    }, 1000);
+        candles.push(newCandle);
 
-    const resizeObserver = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const { width, height } = entry.contentRect;
-        chart.applyOptions({ width, height });
-      }
+        if(candles.length > 300) {
+            candles.shift();
+            candleSeries.setData(candles);
+        } else {
+            candleSeries.update(newCandle);
+        }
+
+    } else {
+
+        last.high = Math.max(last.high,high);
+        last.low = Math.min(last.low,low);
+        last.close = close;
+
+        candleSeries.update(last);
+    }
+
+    currentPrice = close;
+
+    updateInfo();
+}
+
+function updateInfo() {
+
+    const firstPrice = candles[0].open;
+
+    const difference = currentPrice-firstPrice;
+
+    const percentage = (difference/firstPrice)*100;
+
+    document.getElementById('price').textContent =
+        currentPrice.toFixed(2);
+
+    const change = document.getElementById('change');
+
+    change.textContent =
+        (difference >= 0 ? '+' : '') +
+        difference.toFixed(2) +
+        ' (' + percentage.toFixed(2) + '%)';
+
+    change.className = difference >= 0 ? 'change up' : 'change down';
+
+    const recent = candles.slice(-20);
+
+    const direction =
+        recent[recent.length-1].close -
+        recent[0].open;
+
+    const trend = document.getElementById('trend');
+
+    if(direction >= 0) {
+        trend.textContent = 'UPTREND ▲';
+        trend.className = 'up';
+    } else {
+        trend.textContent = 'DOWNTREND ▼';
+        trend.className = 'down';
+    }
+}
+
+function setTimeframe(value,button) {
+
+    timeframe = value;
+
+    document.querySelectorAll('.controls button')
+        .forEach(btn => btn.classList.remove('active'));
+
+    button.classList.add('active');
+
+    generateMarket();
+}
+
+function resetMarket() {
+    generateMarket();
+}
+
+function startSimulation() {
+
+    clearInterval(timer);
+
+    generateMarket();
+
+    timer = setInterval(updateMarket,1000);
+}
+
+startSimulation();
+
+window.addEventListener('resize', () => {
+    chart.applyOptions({
+        width: chartElement.clientWidth
     });
-    resizeObserver.observe(container);
-  </script>
+});
+
+</script>
+
 </body>
 </html>
