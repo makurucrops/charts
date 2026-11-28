@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="sw">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Full Index Chart - Lightweight Charts</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      background-color: #0b0e11;
+      color: #e5e7eb;
+      font-family: Arial, sans-serif;
+      padding: 16px;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .title {
+      font-size: 18px;
+      font-weight: bold;
+    }
+    .price-box {
+      font-size: 16px;
+      background: #131722;
+      padding: 8px 14px;
+      border-radius: 6px;
+      border: 1px solid #2a2e39;
+    }
+    #chart-container {
+      width: 100%;
+      height: 75vh;
+      min-height: 420px;
+      border: 1px solid #2a2e39;
+      border-radius: 8px;
+      overflow: hidden;
+    }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="title">SYNTHETIC INDEX 100 (1m Demo Stream)</div>
+    <div class="price-box" id="live-price">Bei ya sasa: --</div>
+  </div>
+  <div id="chart-container"></div>
+
+  <script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
+  <script>
+    const container = document.getElementById('chart-container');
+    const priceBox = document.getElementById('live-price');
+
+    const chart = LightweightCharts.createChart(container, {
+      width: container.clientWidth,
+      height: container.clientHeight,
+      layout: {
+        background: { color: '#0b0e11' },
+        textColor: '#d1d4dc',
+      },
+      grid: {
+        vertLines: { color: '#1b202c' },
+        horzLines: { color: '#1b202c' },
+      },
+      crosshair: {
+        mode: LightweightCharts.CrosshairMode.Normal,
+      },
+      rightPriceScale: {
+        borderColor: '#2a2e39',
+      },
+      timeScale: {
+        borderColor: '#2a2e39',
+        timeVisible: true,
+        secondsVisible: true,
+      },
+    });
+
+    const candleSeries = chart.addCandlestickSeries({
+      upColor: '#26a69a',
+      downColor: '#ef5350',
+      borderVisible: false,
+      wickUpColor: '#26a69a',
+      wickDownColor: '#ef5350',
+    });
+
+    // Vigezo vya Synthetic Index ya majaribio
+    const TIMEFRAME_SECONDS = 60; // 1-minute candle
+    const HISTORY_BARS = 3000;    // Historia ndefu ya kuanzia
+    const BASE_VOLATILITY = 1.8;
+    const SPIKE_CHANCE = 0.015;   // 1.5% uwezekano wa spike kwa hatua
+
+    function nextPrice(currentPrice) {
+      const randomNorm = (Math.random() - 0.5) * 2;
+      let move = randomNorm * BASE_VOLATILITY;
+
+      // Ongeza mwendo mkali wa ghafla (spike) mara chache
+      if (Math.random() < SPIKE_CHANCE) {
+        const direction = Math.random() < 0.5 ? -1 : 1;
+        move += direction * (BASE_VOLATILITY * (4 + Math.random() * 5));
+      }
+
+      const updated = currentPrice + move;
+      return Number(Math.max(50, updated).toFixed(2));
+    }
+
+    function generateHistoricalBars(count, timeframeSec) {
+      const nowSec = Math.floor(Date.now() / 1000);
+      const alignedNow = nowSec - (nowSec % timeframeSec);
+      const startTime = alignedNow - count * timeframeSec;
+
+      const bars = [];
+      let price = 1000.0;
+
+      for (let i = 0; i < count; i++) {
+        const time = startTime + i * timeframeSec;
+        const open = price;
+
+        // Tengeneza ticks kadhaa ndani ya kila candle kwa uhalisia wa high/low
+        let high = open;
+        let low = open;
+        let close = open;
+
+        for (let t = 0; t < 6; t++) {
+          close = nextPrice(close);
+          if (close > high) high = close;
+          if (close < low) low = close;
+        }
+
+        bars.push({ time, open, high, low, close });
+        price = close;
+      }
+
+      return bars;
+    }
+
+    // 1. Pakia historia kamili ya mwanzo
+    const historyBars = generateHistoricalBars(HISTORY_BARS, TIMEFRAME_SECONDS);
+    candleSeries.setData(historyBars);
+
+    let currentBar = { ...historyBars[historyBars.length - 1] };
+    priceBox.textContent = `Bei ya sasa: ${currentBar.close.toFixed(2)}`;
+
+    // 2. Simamia real-time updates (kila sekunde 1)
+    setInterval(() => {
+      const nowSec = Math.floor(Date.now() / 1000);
+      const barStartTime = nowSec - (nowSec % TIMEFRAME_SECONDS);
+      const tickPrice = nextPrice(currentBar.close);
+
+      if (barStartTime > currentBar.time) {
+        // Fungua candle mpya
+        currentBar = {
+          time: barStartTime,
+          open: currentBar.close,
+          high: Math.max(currentBar.close, tickPrice),
+          low: Math.min(currentBar.close, tickPrice),
+          close: tickPrice,
+        };
+      } else {
+        // Sasisha candle inayoendelea sasa
+        currentBar.high = Math.max(currentBar.high, tickPrice);
+        currentBar.low = Math.min(currentBar.low, tickPrice);
+        currentBar.close = tickPrice;
+      }
+
+      candleSeries.update(currentBar);
+      priceBox.textContent = `Bei ya sasa: ${currentBar.close.toFixed(2)}`;
+    }, 1000);
+
+    // 3. Kurekebisha ukubwa wa chati ukibadilika dirisha
+    const resizeObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const { width, height } = entry.contentRect;
+        chart.applyOptions({ width, height });
+      }
+    });
+    resizeObserver.observe(container);
+  </script>
+</body>
+</html>
