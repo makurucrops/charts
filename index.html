@@ -36,7 +36,7 @@
       letter-spacing: 0.4px;
       color: #f9fafb;
     }
-    .tf-group, .tools-group {
+    .tf-group {
       display: flex;
       align-items: center;
       gap: 5px;
@@ -118,7 +118,8 @@
       padding: 6px;
       border-radius: 8px;
       border: 1px solid #2a2e39;
-      min-width: 112px;
+      width: 118px;
+      flex-shrink: 0;
     }
     .left-toolbar .tool-btn, .left-toolbar .action-btn {
       text-align: left;
@@ -128,6 +129,7 @@
     .chart-wrapper {
       position: relative;
       flex: 1;
+      min-width: 0;
       height: 78vh;
       min-height: 440px;
       border: 1px solid #2a2e39;
@@ -171,4 +173,602 @@
       <div class="hint-box" id="tool-hint">Tool: Cursor (Pan/Zoom)</div>
       <div class="state-box" id="regime-box">Structure: --</div>
       <div class="hash-box" id="crypto-hash">SHA-256: --</div>
-      <div class="price-box" id
+      <div class="price-box" id="live-price">Bei ya sasa: --</div>
+    </div>
+  </div>
+
+  <div class="workspace">
+    <div class="left-toolbar">
+      <button class="tool-btn active" data-tool="cursor">Cursor</button>
+      <button class="tool-btn" data-tool="hline">S/R Line (H)</button>
+      <button class="tool-btn" data-tool="trendline">Trend Line</button>
+      <button class="tool-btn" data-tool="ray">Ray Line</button>
+      <button class="tool-btn" data-tool="zone">S/R Zone Box</button>
+      <hr style="border: 0; border-top: 1px solid #2a2e39; margin: 2px 0;" />
+      <button class="action-btn" id="undo-btn">Undo Last</button>
+      <button class="action-btn danger" id="clear-btn">Clear All</button>
+    </div>
+
+    <div class="chart-wrapper" id="chart-wrapper">
+      <div id="chart-container"></div>
+      <canvas id="draw-canvas"></canvas>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
+  <script>
+    const TIMEFRAMES = {
+      '1M':  { label: '1M',  seconds: 30 * 24 * 60 * 60 },
+      '1W':  { label: '1W',  seconds: 7 * 24 * 60 * 60  },
+      '1D':  { label: '1D',  seconds: 24 * 60 * 60      },
+      '4h':  { label: '4h',  seconds: 4 * 60 * 60       },
+      '1h':  { label: '1h',  seconds: 60 * 60           },
+      '15m': { label: '15m', seconds: 15 * 60           },
+      '5m':  { label: '5m',  seconds: 5 * 60            },
+      '1m':  { label: '1m',  seconds: 60                },
+    };
+
+    // 7,200 bars za 1m (siku 5) - haraka na nyepesi kwenye browser
+    const BASE_1M_BARS = 7200;
+    const BASE_VOL_1M = 0.14;
+    const SPIKE_CHANCE = 0.0015;
+    const ANCHOR_PRICE = 1000.0;
+
+    let activeTF = '1m';
+    let activeTool = 'cursor';
+    let pendingPoint = null;
+    let previewPoint = null;
+    let drawings = [];
+    let base1MBars = [];
+    let live1MBar = null;
+    let lastFractalHigh = 1001.5;
+    let lastFractalLow = 998.5;
+    let chainSeed = 'VC360-MTF-ALIGNED-SEED';
+
+    const wrapper = document.getElementById('chart-wrapper');
+    const container = document.getElementById('chart-container');
+    const canvas = document.getElementById('draw-canvas');
+    const ctx = canvas.getContext('2d');
+
+    const priceBox = document.getElementById('live-price');
+    const regimeBox = document.getElementById('regime-box');
+    const hashBox = document.getElementById('crypto-hash');
+    const toolHint = document.getElementById('tool-hint');
+    const tfButtons = document.querySelectorAll('.tf-btn');
+    const toolButtons = document.querySelectorAll('.tool-btn');
+
+    const initialWidth = Math.max(300, container.clientWidth || (wrapper.clientWidth || 800));
+    const initialHeight = Math.max(400, container.clientHeight || 480);
+
+    const chart = LightweightCharts.createChart(container, {
+      width: initialWidth,
+      height: initialHeight,
+      layout: {
+        background: { color: '#0b0e11' },
+        textColor: '#d1d4dc',
+      },
+      grid: {
+        vertLines: { color: '#1b202c' },
+        horzLines: { color: '#1b202c' },
+      },
+      crosshair: {
+        mode: LightweightCharts.CrosshairMode.Normal,
+      },
+      rightPriceScale: {
+        borderColor: '#2a2e39',
+        precision: 4,
+        minMove: 0.0001,
+      },
+      timeScale: {
+        borderColor: '#2a2e39',
+        timeVisible: true,
+        secondsVisible: true,
+      },
+    });
+
+    const candleSeries = chart.addSeries(LightweightCharts.CandlestickSeries, {
+      upColor: '#26a69a',
+      downColor: '#ef5350',
+      borderVisible: false,
+      wickUpColor: '#26a69a',
+      wickDownColor: '#ef5350',
+      priceFormat: {
+        type: 'price',
+        precision: 4,
+        minMove: 0.0001,
+      },
+    });
+
+    function cryptoRandom() {
+      if (window.crypto && window.crypto.getRandomValues) {
+        const arr = new Uint32Array(1);
+        window.crypto.getRandomValues(arr);
+        return arr[0] / 4294967296;
+      }
+      return Math.random();
+    }
+
+    async function sha256Hex(message) {
+      if (!window.crypto || !window.crypto.subtle) {
+        return 'local-digest-' + Math.abs(message.length * 7919).toString(16);
+      }
+      const encoder = new TextEncoder();
+      const data = encoder.encode(message);
+      const hashBuffer = await window.crypto.subtle.digest('SHA-256', data);
+      const hashArray = Array.from(new Uint8Array(hashBuffer));
+      return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
+    }
+
+    function evaluateMarketCondition(timeSec, currentPrice, recentBars) {
+      const secInDay = ((timeSec % 86400) + 86400) % 86400;
+      const dayPhase = (secInDay / 86400) * Math.PI * 2;
+      const sessionFlow = Math.sin(dayPhase) * 0.45 + Math.cos(dayPhase * 2) * 0.25;
+
+      const f1 = Math.sin(timeSec / 900);
+      const f2 = Math.sin(timeSec / 3600);
+      const f3 = Math.cos(timeSec / 14400);
+      const fractalWave = f1 * 0.25 + f2 * 0.40 + f3 * 0.35;
+
+      if (recentBars.length >= 5) {
+        const n = recentBars.length;
+        const mid = recentBars[n - 3];
+        const left1 = recentBars[n - 5];
+        const left2 = recentBars[n - 4];
+        const right1 = recentBars[n - 2];
+        const right2 = recentBars[n - 1];
+
+        if (
+          mid.high >= left1.high && mid.high >= left2.high &&
+          mid.high >= right1.high && mid.high >= right2.high
+        ) {
+          lastFractalHigh = mid.high;
+        }
+        if (
+          mid.low <= left1.low && mid.low <= left2.low &&
+          mid.low <= right1.low && mid.low <= right2.low
+        ) {
+          lastFractalLow = mid.low;
+        }
+      }
+
+      let structureBias = fractalWave * 0.05 + sessionFlow * 0.035;
+      let regimeLabel = 'Fractal Swing';
+
+      if (currentPrice >= lastFractalHigh) {
+        structureBias -= 0.03;
+        regimeLabel = 'High Fractal Reaction';
+      } else if (currentPrice <= lastFractalLow) {
+        structureBias += 0.03;
+        regimeLabel = 'Low Fractal Reaction';
+      } else if (Math.abs(sessionFlow) > 0.45) {
+        regimeLabel = 'Session Expansion';
+      } else {
+        regimeLabel = 'Range / Consolidation';
+      }
+
+      const meanPull = (ANCHOR_PRICE - currentPrice) * 0.0005;
+      return {
+        drift: structureBias + meanPull,
+        regimeLabel,
+      };
+    }
+
+    function nextAlignedPrice(currentPrice, timeSec, recentBars, scaleFactor = 1) {
+      const u1 = Math.max(1e-7, cryptoRandom());
+      const u2 = cryptoRandom();
+      const gaussian = Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
+
+      const { drift, regimeLabel } = evaluateMarketCondition(timeSec, currentPrice, recentBars);
+      let move = gaussian * (BASE_VOL_1M * 0.55 * scaleFactor) + drift * scaleFactor;
+
+      if (cryptoRandom() < SPIKE_CHANCE * scaleFactor) {
+        const dir = cryptoRandom() < 0.5 ? -1 : 1;
+        move += dir * (BASE_VOL_1M * 1.8 * scaleFactor);
+      }
+
+      const nextPrice = Number(Math.max(100, currentPrice + move).toFixed(4));
+      return { nextPrice, regimeLabel };
+    }
+
+    function initBase1MHistory() {
+      const tf1mSec = TIMEFRAMES['1m'].seconds;
+      const nowSec = Math.floor(Date.now() / 1000);
+      const alignedNow = nowSec - (nowSec % tf1mSec);
+      const startTime = alignedNow - BASE_1M_BARS * tf1mSec;
+
+      const bars = [];
+      let price = ANCHOR_PRICE;
+
+      for (let i = 0; i < BASE_1M_BARS; i++) {
+        const time = startTime + i * tf1mSec;
+        const open = price;
+
+        const p1 = nextAlignedPrice(open, time + 15, bars, 0.7).nextPrice;
+        const p2 = nextAlignedPrice(p1, time + 30, bars, 0.7).nextPrice;
+        const p3 = nextAlignedPrice(p2, time + 45, bars, 0.7).nextPrice;
+        const close = nextAlignedPrice(p3, time + 60, bars, 0.7).nextPrice;
+
+        const high = Math.max(open, p1, p2, p3, close);
+        const low = Math.min(open, p1, p2, p3, close);
+
+        bars.push({ time, open, high, low, close });
+        price = close;
+      }
+
+      base1MBars = bars;
+      const lastClosed = bars[bars.length - 1];
+      live1MBar = {
+        time: alignedNow,
+        open: lastClosed.close,
+        high: lastClosed.close,
+        low: lastClosed.close,
+        close: lastClosed.close,
+      };
+    }
+
+    function buildSeriesForTimeframe(tfKey) {
+      const tfSec = TIMEFRAMES[tfKey].seconds;
+      const all1M = [...base1MBars];
+      if (live1MBar) {
+        const lastIdx = all1M.length - 1;
+        if (lastIdx >= 0 && all1M[lastIdx].time === live1MBar.time) {
+          all1M[lastIdx] = { ...live1MBar };
+        } else if (live1MBar.time > (all1M[lastIdx]?.time ?? 0)) {
+          all1M.push({ ...live1MBar });
+        }
+      }
+
+      if (tfKey === '1m') {
+        return all1M;
+      }
+
+      const grouped = new Map();
+      for (const bar of all1M) {
+        const bucketTime = bar.time - (bar.time % tfSec);
+        const existing = grouped.get(bucketTime);
+        if (!existing) {
+          grouped.set(bucketTime, {
+            time: bucketTime,
+            open: bar.open,
+            high: bar.high,
+            low: bar.low,
+            close: bar.close,
+          });
+        } else {
+          if (bar.high > existing.high) existing.high = bar.high;
+          if (bar.low < existing.low) existing.low = bar.low;
+          existing.close = bar.close;
+        }
+      }
+
+      return Array.from(grouped.values()).sort((a, b) => a.time - b.time);
+    }
+
+    function setTool(toolName) {
+      activeTool = toolName;
+      pendingPoint = null;
+      previewPoint = null;
+
+      toolButtons.forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.tool === toolName);
+      });
+
+      const isDrawMode = toolName !== 'cursor';
+      canvas.classList.toggle('drawing-active', isDrawMode);
+      chart.applyOptions({
+        handleScroll: !isDrawMode,
+        handleScale: !isDrawMode,
+      });
+
+      const hints = {
+        cursor: 'Tool: Cursor (Pan/Zoom)',
+        hline: 'Tool: S/R Line — Bonyeza chati kuweka mstari wa Support/Resistance',
+        trendline: 'Tool: Trend Line — Bonyeza nukta ya 1 kisha nukta ya 2',
+        ray: 'Tool: Ray Line — Bonyeza mwanzo kisha mwelekeo',
+        zone: 'Tool: S/R Zone — Bonyeza pembe ya 1 kisha pembe ya 2',
+      };
+      toolHint.textContent = hints[toolName] || hints.cursor;
+      renderDrawings();
+    }
+
+    function pointerToChartPoint(e) {
+      const rect = canvas.getBoundingClientRect();
+      const x = e.clientX - rect.left;
+      const y = e.clientY - rect.top;
+
+      const price = candleSeries.coordinateToPrice(y);
+      let time = chart.timeScale().coordinateToTime(x);
+
+      if (time === null || time === undefined) {
+        const series = buildSeriesForTimeframe(activeTF);
+        time = series.length ? series[series.length - 1].time : Math.floor(Date.now() / 1000);
+      }
+
+      if (price === null || price === undefined || Number.isNaN(price)) {
+        return null;
+      }
+
+      return { x, y, time, price: Number(price.toFixed(4)) };
+    }
+
+    function pointToScreen(pt) {
+      const y = candleSeries.priceToCoordinate(pt.price);
+      let x = chart.timeScale().timeToCoordinate(pt.time);
+      if (x === null || x === undefined) {
+        x = 0;
+      }
+      return { x, y };
+    }
+
+    function drawSingleShape(shape, isPreview = false) {
+      ctx.save();
+      ctx.globalAlpha = isPreview ? 0.65 : 1;
+
+      if (shape.type === 'hline') {
+        const y = candleSeries.priceToCoordinate(shape.p1.price);
+        if (y !== null && y !== undefined) {
+          ctx.strokeStyle = '#f59e0b';
+          ctx.lineWidth = 1.6;
+          ctx.setLineDash([6, 4]);
+          ctx.beginPath();
+          ctx.moveTo(0, y);
+          ctx.lineTo(canvas.width, y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+
+          ctx.fillStyle = '#f59e0b';
+          ctx.font = 'bold 11px Arial';
+          ctx.fillText(`S/R ${shape.p1.price.toFixed(4)}`, 10, y - 5);
+        }
+      } else if (shape.type === 'trendline') {
+        const a = pointToScreen(shape.p1);
+        const b = pointToScreen(shape.p2);
+        if (a.y !== null && b.y !== null) {
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+
+          ctx.fillStyle = '#38bdf8';
+          ctx.beginPath();
+          ctx.arc(a.x, a.y, 4, 0, Math.PI * 2);
+          ctx.arc(b.x, b.y, 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (shape.type === 'ray') {
+        const a = pointToScreen(shape.p1);
+        const b = pointToScreen(shape.p2);
+        if (a.y !== null && b.y !== null) {
+          const dx = b.x - a.x;
+          const dy = b.y - a.y;
+          let endX = canvas.width;
+          let endY = a.y;
+
+          if (Math.abs(dx) > 0.001) {
+            const t = (canvas.width - a.x) / dx;
+            endX = dx >= 0 ? canvas.width : 0;
+            endY = dx >= 0 ? a.y + t * dy : a.y - (a.x / dx) * dy;
+          } else {
+            endX = a.x;
+            endY = dy >= 0 ? canvas.height : 0;
+          }
+
+          ctx.strokeStyle = '#a78bfa';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(endX, endY);
+          ctx.stroke();
+
+          ctx.fillStyle = '#a78bfa';
+          ctx.beginPath();
+          ctx.arc(a.x, a.y, 4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      } else if (shape.type === 'zone') {
+        const a = pointToScreen(shape.p1);
+        const b = pointToScreen(shape.p2);
+        if (a.y !== null && b.y !== null) {
+          const left = Math.min(a.x, b.x);
+          const top = Math.min(a.y, b.y);
+          const w = Math.abs(b.x - a.x);
+          const h = Math.abs(b.y - a.y);
+
+          ctx.fillStyle = 'rgba(38, 166, 154, 0.16)';
+          ctx.strokeStyle = '#26a69a';
+          ctx.lineWidth = 1.4;
+          ctx.fillRect(left, top, w, h);
+          ctx.strokeRect(left, top, w, h);
+
+          ctx.fillStyle = '#5eead4';
+          ctx.font = 'bold 11px Arial';
+          ctx.fillText('ZONE', left + 6, top + 14);
+        }
+      }
+
+      ctx.restore();
+    }
+
+    function renderDrawings() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      for (const shape of drawings) {
+        drawSingleShape(shape, false);
+      }
+
+      if (pendingPoint && previewPoint) {
+        if (activeTool === 'trendline' || activeTool === 'ray' || activeTool === 'zone') {
+          drawSingleShape(
+            { type: activeTool, p1: pendingPoint, p2: previewPoint },
+            true
+          );
+        }
+      } else if (activeTool === 'hline' && previewPoint) {
+        drawSingleShape({ type: 'hline', p1: previewPoint }, true);
+      }
+    }
+
+    canvas.addEventListener('pointermove', (e) => {
+      if (activeTool === 'cursor') return;
+      previewPoint = pointerToChartPoint(e);
+      renderDrawings();
+    });
+
+    canvas.addEventListener('pointerdown', (e) => {
+      if (activeTool === 'cursor') return;
+      const pt = pointerToChartPoint(e);
+      if (!pt) return;
+
+      if (activeTool === 'hline') {
+        drawings.push({ type: 'hline', p1: pt });
+        renderDrawings();
+        return;
+      }
+
+      if (!pendingPoint) {
+        pendingPoint = pt;
+        toolHint.textContent = `Nukta ya 1 imewekwa (${pt.price.toFixed(4)}) — bonyeza nukta ya 2`;
+      } else {
+        drawings.push({ type: activeTool, p1: pendingPoint, p2: pt });
+        pendingPoint = null;
+        previewPoint = null;
+        setTool(activeTool);
+      }
+    });
+
+    document.getElementById('undo-btn').addEventListener('click', () => {
+      pendingPoint = null;
+      drawings.pop();
+      renderDrawings();
+    });
+
+    document.getElementById('clear-btn').addEventListener('click', () => {
+      pendingPoint = null;
+      previewPoint = null;
+      drawings = [];
+      renderDrawings();
+    });
+
+    toolButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        setTool(btn.dataset.tool);
+      });
+    });
+
+    chart.timeScale().subscribeVisibleTimeRangeChange(() => {
+      renderDrawings();
+    });
+    chart.timeScale().subscribeVisibleLogicalRangeChange(() => {
+      renderDrawings();
+    });
+
+    async function updateCryptoDigest(bar, tfKey) {
+      const payload = `${chainSeed}|${tfKey}|${bar.time}|${bar.open}|${bar.high}|${bar.low}|${bar.close}`;
+      const digest = await sha256Hex(payload);
+      chainSeed = digest;
+      hashBox.textContent = `SHA-256: ${digest.slice(0, 12)}...`;
+    }
+
+    function refreshCurrentView(scrollToEnd = false) {
+      const seriesData = buildSeriesForTimeframe(activeTF);
+      if (!seriesData.length) return;
+
+      candleSeries.setData(seriesData);
+      if (scrollToEnd) {
+        chart.timeScale().scrollToRealTime();
+      }
+
+      const latest = seriesData[seriesData.length - 1];
+      priceBox.textContent = `Bei ya sasa (${activeTF}): ${latest.close.toFixed(4)}`;
+      renderDrawings();
+    }
+
+    async function switchTimeframe(tfKey) {
+      activeTF = tfKey;
+      tfButtons.forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.tf === tfKey);
+      });
+      refreshCurrentView(true);
+      const seriesData = buildSeriesForTimeframe(activeTF);
+      if (seriesData.length) {
+        await updateCryptoDigest(seriesData[seriesData.length - 1], activeTF);
+      }
+    }
+
+    tfButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        switchTimeframe(btn.dataset.tf);
+      });
+    });
+
+    try {
+      initBase1MHistory();
+      switchTimeframe('1m');
+    } catch (err) {
+      priceBox.textContent = `Error: ${err.message}`;
+    }
+
+    setInterval(async () => {
+      if (!live1MBar) return;
+
+      try {
+        const tf1mSec = TIMEFRAMES['1m'].seconds;
+        const nowSec = Math.floor(Date.now() / 1000);
+        const current1MBucket = nowSec - (nowSec % tf1mSec);
+
+        if (current1MBucket > live1MBar.time) {
+          base1MBars.push({ ...live1MBar });
+          if (base1MBars.length > BASE_1M_BARS) {
+            base1MBars.shift();
+          }
+          live1MBar = {
+            time: current1MBucket,
+            open: live1MBar.close,
+            high: live1MBar.close,
+            low: live1MBar.close,
+            close: live1MBar.close,
+          };
+        }
+
+        const { nextPrice, regimeLabel } = nextAlignedPrice(
+          live1MBar.close,
+          nowSec,
+          base1MBars,
+          0.35
+        );
+
+        live1MBar.high = Math.max(live1MBar.high, nextPrice);
+        live1MBar.low = Math.min(live1MBar.low, nextPrice);
+        live1MBar.close = nextPrice;
+
+        regimeBox.textContent = `Structure: ${regimeLabel}`;
+
+        const activeSeries = buildSeriesForTimeframe(activeTF);
+        const latestActiveBar = activeSeries[activeSeries.length - 1];
+        if (latestActiveBar) {
+          candleSeries.update(latestActiveBar);
+          priceBox.textContent = `Bei ya sasa (${activeTF}): ${latestActiveBar.close.toFixed(4)}`;
+          renderDrawings();
+          await updateCryptoDigest(latestActiveBar, activeTF);
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    }, 1000);
+
+    const resizeObserver = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const width = Math.max(200, Math.floor(entry.contentRect.width));
+        const height = Math.max(300, Math.floor(entry.contentRect.height));
+        chart.applyOptions({ width, height });
+        canvas.width = width;
+        canvas.height = height;
+        renderDrawings();
+      }
+    });
+    resizeObserver.observe(wrapper);
+  </script>
+</body>
+</html>
