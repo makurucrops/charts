@@ -14,50 +14,50 @@
       background-color: #0b0e11;
       color: #e5e7eb;
       font-family: Arial, sans-serif;
-      padding: 16px;
+      padding: 14px;
     }
     .top-bar {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 12px;
-      gap: 12px;
+      margin-bottom: 10px;
+      gap: 10px;
       flex-wrap: wrap;
     }
     .brand-section {
       display: flex;
       align-items: center;
-      gap: 14px;
+      gap: 12px;
       flex-wrap: wrap;
     }
     .title {
-      font-size: 18px;
+      font-size: 17px;
       font-weight: bold;
       letter-spacing: 0.4px;
       color: #f9fafb;
     }
-    .tf-group {
+    .tf-group, .tools-group {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       flex-wrap: wrap;
       background: #131722;
       padding: 5px;
       border-radius: 6px;
       border: 1px solid #2a2e39;
     }
-    .tf-btn {
+    .tf-btn, .tool-btn, .action-btn {
       background: transparent;
       color: #9ca3af;
       border: none;
-      padding: 6px 10px;
+      padding: 6px 9px;
       border-radius: 4px;
       cursor: pointer;
-      font-size: 13px;
+      font-size: 12px;
       font-weight: bold;
       transition: background-color 0.15s, color 0.15s;
     }
-    .tf-btn:hover {
+    .tf-btn:hover, .tool-btn:hover, .action-btn:hover {
       color: #ffffff;
       background: #1f2534;
     }
@@ -65,37 +65,90 @@
       background: #2962ff;
       color: #ffffff;
     }
+    .tool-btn.active {
+      background: #0d9488;
+      color: #ffffff;
+    }
+    .action-btn.danger:hover {
+      background: #7f1d1d;
+      color: #fecaca;
+    }
     .meta-group {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       flex-wrap: wrap;
     }
-    .hash-box {
+    .state-box, .hash-box, .hint-box {
       font-size: 12px;
       background: #131722;
-      padding: 8px 12px;
+      padding: 7px 10px;
       border-radius: 6px;
       border: 1px solid #2a2e39;
+    }
+    .state-box {
+      color: #93c5fd;
+    }
+    .hash-box {
       color: #9ca3af;
       font-family: monospace;
     }
+    .hint-box {
+      color: #fbbf24;
+    }
     .price-box {
-      font-size: 15px;
+      font-size: 14px;
       font-weight: bold;
       background: #131722;
-      padding: 8px 14px;
+      padding: 7px 12px;
       border-radius: 6px;
       border: 1px solid #2a2e39;
       color: #26a69a;
     }
-    #chart-container {
-      width: 100%;
-      height: 76vh;
-      min-height: 430px;
+    .workspace {
+      display: flex;
+      gap: 8px;
+      align-items: stretch;
+    }
+    .left-toolbar {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      background: #131722;
+      padding: 6px;
+      border-radius: 8px;
+      border: 1px solid #2a2e39;
+      min-width: 112px;
+    }
+    .left-toolbar .tool-btn, .left-toolbar .action-btn {
+      text-align: left;
+      padding: 8px 10px;
+      font-size: 12px;
+    }
+    .chart-wrapper {
+      position: relative;
+      flex: 1;
+      height: 78vh;
+      min-height: 440px;
       border: 1px solid #2a2e39;
       border-radius: 8px;
       overflow: hidden;
+    }
+    #chart-container {
+      width: 100%;
+      height: 100%;
+    }
+    #draw-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 10;
+    }
+    #draw-canvas.drawing-active {
+      pointer-events: auto;
+      cursor: crosshair;
     }
   </style>
 </head>
@@ -115,224 +168,7 @@
       </div>
     </div>
     <div class="meta-group">
+      <div class="hint-box" id="tool-hint">Tool: Cursor (Pan/Zoom)</div>
+      <div class="state-box" id="regime-box">Structure: --</div>
       <div class="hash-box" id="crypto-hash">SHA-256: --</div>
-      <div class="price-box" id="live-price">Bei ya sasa: --</div>
-    </div>
-  </div>
-
-  <div id="chart-container"></div>
-
-  <script src="https://unpkg.com/lightweight-charts/dist/lightweight-charts.standalone.production.js"></script>
-  <script>
-    // Volatility ya wastani (currency-like) kwa kila timeframe
-    const TIMEFRAMES = {
-      '1M':  { label: '1M',  seconds: 30 * 24 * 60 * 60, bars: 120,  vol: 6.5  },
-      '1W':  { label: '1W',  seconds: 7 * 24 * 60 * 60,  bars: 260,  vol: 3.4  },
-      '1D':  { label: '1D',  seconds: 24 * 60 * 60,      bars: 600,  vol: 1.6  },
-      '4h':  { label: '4h',  seconds: 4 * 60 * 60,       bars: 1200, vol: 0.85 },
-      '1h':  { label: '1h',  seconds: 60 * 60,           bars: 1800, vol: 0.48 },
-      '15m': { label: '15m', seconds: 15 * 60,           bars: 2400, vol: 0.26 },
-      '5m':  { label: '5m',  seconds: 5 * 60,            bars: 2800, vol: 0.16 },
-      '1m':  { label: '1m',  seconds: 60,                bars: 3000, vol: 0.11 },
-    };
-
-    const ANCHOR_PRICE = 1000.0;
-    const SPIKE_CHANCE = 0.002; // 0.2% tu - spikes chache sana na za wastani
-
-    let activeTF = '1m';
-    let currentBar = null;
-    let chainSeed = 'VC360-GENESIS-SEED-001';
-
-    const container = document.getElementById('chart-container');
-    const priceBox = document.getElementById('live-price');
-    const hashBox = document.getElementById('crypto-hash');
-    const tfButtons = document.querySelectorAll('.tf-btn');
-
-    const chart = LightweightCharts.createChart(container, {
-      width: container.clientWidth,
-      height: container.clientHeight,
-      layout: {
-        background: { color: '#0b0e11' },
-        textColor: '#d1d4dc',
-      },
-      grid: {
-        vertLines: { color: '#1b202c' },
-        horzLines: { color: '#1b202c' },
-      },
-      crosshair: {
-        mode: LightweightCharts.CrosshairMode.Normal,
-      },
-      rightPriceScale: {
-        borderColor: '#2a2e39',
-        precision: 4,
-        minMove: 0.0001,
-      },
-      timeScale: {
-        borderColor: '#2a2e39',
-        timeVisible: true,
-        secondsVisible: true,
-      },
-    });
-
-    const candleSeries = chart.addSeries(LightweightCharts.CandlestickSeries, {
-      upColor: '#26a69a',
-      downColor: '#ef5350',
-      borderVisible: false,
-      wickUpColor: '#26a69a',
-      wickDownColor: '#ef5350',
-      priceFormat: {
-        type: 'price',
-        precision: 4,
-        minMove: 0.0001,
-      },
-    });
-
-    // Cryptographic RNG (0 to 1) kwa kutumia crypto.getRandomValues
-    function cryptoRandom() {
-      const arr = new Uint32Array(1);
-      crypto.getRandomValues(arr);
-      return arr[0] / 4294967296;
-    }
-
-    // Hesabu ya SHA-256 hex digest kwa ajili ya mnyororo wa hatua (cryptographic chain)
-    async function sha256Hex(message) {
-      const encoder = new TextEncoder();
-      const data = encoder.encode(message);
-      const hashBuffer = await crypto.subtle.digest('SHA-256', data);
-      const hashArray = Array.from(new Uint8Array(hashBuffer));
-      return hashArray.map((b) => b.toString(16).padStart(2, '0')).join('');
-    }
-
-    // Muundo wa fractal (mawimbi madogo, ya kati, na makubwa) + mvutano wa wastani
-    function fractalAndDrift(timeSec, currentPrice, volatility) {
-      const microWave = Math.sin(timeSec / 180) * 0.35;
-      const midWave = Math.sin(timeSec / 1200) * 0.45;
-      const macroWave = Math.cos(timeSec / 7200) * 0.20;
-      const fractalBias = (microWave + midWave + macroWave) * (volatility * 0.35);
-
-      // Mean reversion ndogo ili bei isiondoke mbali sana na ANCHOR_PRICE
-      const pullToMean = (ANCHOR_PRICE - currentPrice) * 0.0015;
-
-      return fractalBias + pullToMean;
-    }
-
-    function nextCurrencyLikePrice(currentPrice, volatility, timeSec) {
-      // Box-Muller / Gaussian-like distribution kwa kutumia cryptographic RNG
-      const u1 = Math.max(1e-7, cryptoRandom());
-      const u2 = cryptoRandom();
-      const gaussian = Math.sqrt(-2.0 * Math.log(u1)) * Math.cos(2.0 * Math.PI * u2);
-
-      let step = gaussian * (volatility * 0.45) + fractalAndDrift(timeSec, currentPrice, volatility);
-
-      // Spike ndogo na adimu sana kama mwitikio wa soko wa ghafla
-      if (cryptoRandom() < SPIKE_CHANCE) {
-        const dir = cryptoRandom() < 0.5 ? -1 : 1;
-        step += dir * (volatility * (1.5 + cryptoRandom() * 0.7));
-      }
-
-      const next = currentPrice + step;
-      return Number(Math.max(100, next).toFixed(4));
-    }
-
-    function generateHistoricalBars(tfConfig) {
-      const { seconds, bars, vol } = tfConfig;
-      const nowSec = Math.floor(Date.now() / 1000);
-      const alignedNow = nowSec - (nowSec % seconds);
-      const startTime = alignedNow - bars * seconds;
-
-      const result = [];
-      let price = ANCHOR_PRICE;
-
-      for (let i = 0; i < bars; i++) {
-        const time = startTime + i * seconds;
-        const open = price;
-        let high = open;
-        let low = open;
-        let close = open;
-
-        // Sub-steps za wastani ndani ya kila candle kwa muundo wa fractal
-        for (let s = 1; s <= 5; s++) {
-          const subTime = time + Math.floor((seconds / 5) * s);
-          close = nextCurrencyLikePrice(close, vol, subTime);
-          if (close > high) high = close;
-          if (close < low) low = close;
-        }
-
-        result.push({ time, open, high, low, close });
-        price = close;
-      }
-
-      return result;
-    }
-
-    async function updateCryptoDigest(bar, tfKey) {
-      const payload = `${chainSeed}|${tfKey}|${bar.time}|${bar.open}|${bar.high}|${bar.low}|${bar.close}`;
-      const digest = await sha256Hex(payload);
-      chainSeed = digest;
-      hashBox.textContent = `SHA-256: ${digest.slice(0, 12)}...`;
-    }
-
-    async function loadTimeframe(tfKey) {
-      activeTF = tfKey;
-      const tfConfig = TIMEFRAMES[tfKey];
-
-      tfButtons.forEach((btn) => {
-        btn.classList.toggle('active', btn.dataset.tf === tfKey);
-      });
-
-      const historyBars = generateHistoricalBars(tfConfig);
-      candleSeries.setData(historyBars);
-      chart.timeScale().scrollToRealTime();
-
-      currentBar = { ...historyBars[historyBars.length - 1] };
-      priceBox.textContent = `Bei ya sasa (${tfKey}): ${currentBar.close.toFixed(4)}`;
-      await updateCryptoDigest(currentBar, tfKey);
-    }
-
-    tfButtons.forEach((btn) => {
-      btn.addEventListener('click', () => {
-        loadTimeframe(btn.dataset.tf);
-      });
-    });
-
-    loadTimeframe('1m');
-
-    setInterval(async () => {
-      if (!currentBar) return;
-
-      const tfConfig = TIMEFRAMES[activeTF];
-      const nowSec = Math.floor(Date.now() / 1000);
-      const barStartTime = nowSec - (nowSec % tfConfig.seconds);
-
-      // Tick ya wastani (ndogo kuliko candle nzima)
-      const tickPrice = nextCurrencyLikePrice(currentBar.close, tfConfig.vol * 0.25, nowSec);
-
-      if (barStartTime > currentBar.time) {
-        currentBar = {
-          time: barStartTime,
-          open: currentBar.close,
-          high: Math.max(currentBar.close, tickPrice),
-          low: Math.min(currentBar.close, tickPrice),
-          close: tickPrice,
-        };
-      } else {
-        currentBar.high = Math.max(currentBar.high, tickPrice);
-        currentBar.low = Math.min(currentBar.low, tickPrice);
-        currentBar.close = tickPrice;
-      }
-
-      candleSeries.update(currentBar);
-      priceBox.textContent = `Bei ya sasa (${activeTF}): ${currentBar.close.toFixed(4)}`;
-      await updateCryptoDigest(currentBar, activeTF);
-    }, 1000);
-
-    const resizeObserver = new ResizeObserver((entries) => {
-      for (const entry of entries) {
-        const { width, height } = entry.contentRect;
-        chart.applyOptions({ width, height });
-      }
-    });
-    resizeObserver.observe(container);
-  </script>
-</body>
-</html>
+      <div class="price-box" id
