@@ -81,7 +81,8 @@
       },
     });
 
-    const candleSeries = chart.addCandlestickSeries({
+    // Marekebisho ya v5: addSeries(LightweightCharts.CandlestickSeries, options)
+    const candleSeries = chart.addSeries(LightweightCharts.CandlestickSeries, {
       upColor: '#26a69a',
       downColor: '#ef5350',
       borderVisible: false,
@@ -89,17 +90,15 @@
       wickDownColor: '#ef5350',
     });
 
-    // Vigezo vya Synthetic Index ya majaribio
-    const TIMEFRAME_SECONDS = 60; // 1-minute candle
-    const HISTORY_BARS = 3000;    // Historia ndefu ya kuanzia
+    const TIMEFRAME_SECONDS = 60;
+    const HISTORY_BARS = 3000;
     const BASE_VOLATILITY = 1.8;
-    const SPIKE_CHANCE = 0.015;   // 1.5% uwezekano wa spike kwa hatua
+    const SPIKE_CHANCE = 0.015;
 
     function nextPrice(currentPrice) {
       const randomNorm = (Math.random() - 0.5) * 2;
       let move = randomNorm * BASE_VOLATILITY;
 
-      // Ongeza mwendo mkali wa ghafla (spike) mara chache
       if (Math.random() < SPIKE_CHANCE) {
         const direction = Math.random() < 0.5 ? -1 : 1;
         move += direction * (BASE_VOLATILITY * (4 + Math.random() * 5));
@@ -121,7 +120,6 @@
         const time = startTime + i * timeframeSec;
         const open = price;
 
-        // Tengeneza ticks kadhaa ndani ya kila candle kwa uhalisia wa high/low
         let high = open;
         let low = open;
         let close = open;
@@ -139,21 +137,18 @@
       return bars;
     }
 
-    // 1. Pakia historia kamili ya mwanzo
     const historyBars = generateHistoricalBars(HISTORY_BARS, TIMEFRAME_SECONDS);
     candleSeries.setData(historyBars);
 
     let currentBar = { ...historyBars[historyBars.length - 1] };
     priceBox.textContent = `Bei ya sasa: ${currentBar.close.toFixed(2)}`;
 
-    // 2. Simamia real-time updates (kila sekunde 1)
     setInterval(() => {
       const nowSec = Math.floor(Date.now() / 1000);
       const barStartTime = nowSec - (nowSec % TIMEFRAME_SECONDS);
       const tickPrice = nextPrice(currentBar.close);
 
       if (barStartTime > currentBar.time) {
-        // Fungua candle mpya
         currentBar = {
           time: barStartTime,
           open: currentBar.close,
@@ -162,7 +157,6 @@
           close: tickPrice,
         };
       } else {
-        // Sasisha candle inayoendelea sasa
         currentBar.high = Math.max(currentBar.high, tickPrice);
         currentBar.low = Math.min(currentBar.low, tickPrice);
         currentBar.close = tickPrice;
@@ -172,7 +166,6 @@
       priceBox.textContent = `Bei ya sasa: ${currentBar.close.toFixed(2)}`;
     }, 1000);
 
-    // 3. Kurekebisha ukubwa wa chati ukibadilika dirisha
     const resizeObserver = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const { width, height } = entry.contentRect;
